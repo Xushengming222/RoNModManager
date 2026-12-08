@@ -1,0 +1,18 @@
+repak 0.2.3
+Project: https://github.com/trumank/repak
+Release: https://github.com/trumank/repak/releases/tag/v0.2.3
+License: MIT OR Apache-2.0; texts in tools/LICENSE-MIT and tools/LICENSE-APACHE.
+Not bundled in this public repository. Configure your local copy as documented.
+
+Oodle / oo2core_9_win64.dll
+External proprietary decoding dependency. Not bundled, not covered by this
+project's MIT license, and not automatically downloaded. Supply a copy that
+you are entitled to use if you need the decoding functionality.
+
+Windows tar.exe and .NET 10 Desktop Runtime
+System/runtime dependencies; not distributed by this repository.
+
+Ready or Not, UE4SS and mod archives
+No game assets, mod contents or UE4SS binaries are included. Their rights
+remain with their respective authors. The catalog contains no personal
+installation snapshot in this public edition.
