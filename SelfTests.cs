@@ -43,6 +43,17 @@ public static class SelfTests
             using var zip=ZipFile.Open(dest,ZipArchiveMode.Create);foreach(var pair in files){var e=zip.CreateEntry(pair.Key);using var s=e.Open();s.Write(pair.Value);}return dest;
         }
         byte[] Bytes(string s)=>System.Text.Encoding.UTF8.GetBytes(s);
+        Manager LegacyRuntimeGame(string name)
+        {
+            var m=new Manager(NewGame(name),app);var dll=m.GamePath(Catalog.WinRoot+"ue4ss/UE4SS.dll");Directory.CreateDirectory(Path.GetDirectoryName(dll)!);File.WriteAllText(dll,"fixture");File.WriteAllText(m.GamePath(Catalog.WinRoot+"dwmapi.dll"),"fixture");
+            m.Install(m.Preview(Zip("DragRevive.zip",new(){["DragRevive/Scripts/main.lua"]=Bytes("print('fixture')"),["DragRevive/config.ini"]=Bytes("[Config]\nHealth=100"),["DragRevive/Scripts/helper.lua"]=Bytes("return {}") })));
+            // Reproduce a 1.4 database that adopted runtime artifacts as immutable.
+            var state=m.Store;foreach(var namePart in new[]{"dr_log.txt","input_removed_chem.txt"})
+            {
+                var rel=Catalog.ModsRoot+"DragRevive/"+namePart;var file=m.GamePath(rel);File.WriteAllText(file,"old runtime artifact "+namePart);var hash=Data.Hash(file);File.Copy(file,Path.Combine(m.DataDir,"blobs",hash),true);state.Mods.Single().Files.Add(new FileRecord{Path=rel,After=hash});
+            }
+            Data.Save(m.DbFile,state);return m;
+        }
         void Test(string name,Action action){try{action();log.Add("PASS  "+name);}catch(Exception e){allPassed=false;log.Add("FAIL  "+name+"\n"+e);}}
         var samplePak=Pak("pakchunk900-Test_P.pak","[Global]\nPlayerHealth=100\nSwatHealth=250\nMaxTraps=3\nAimAccuracy=0.7\n");
         Test("读取 Steam Build；扫描不写入游戏目录",()=>{var g=NewGame("scan");var m=new Manager(g,app);Assert(m.Scan().Game.Build=="100","Build读取错误");Assert(!Directory.Exists(m.DataDir),"扫描写入了管理数据");});
@@ -339,6 +350,44 @@ public static class SelfTests
         {
             var m=new Manager(NewGame("update-kind"),app);var dll=m.GamePath(Catalog.WinRoot+"ue4ss/UE4SS.dll");Directory.CreateDirectory(Path.GetDirectoryName(dll)!);File.WriteAllText(dll,"fixture");File.WriteAllText(m.GamePath(Catalog.WinRoot+"dwmapi.dll"),"fixture");
             m.Install(m.Preview(Zip("oldscript.zip",new(){["OldKind/Scripts/main.lua"]=Bytes("print('fixture')")})));var old=m.Scan().Mods.Single();m.Install(m.Preview(samplePak,old.Record.Id));Assert(!Data.Files(m.GamePath(Catalog.ModsRoot+"OldKind")).Any()&&!File.ReadAllText(m.GamePath(Catalog.ModsRoot+"mods.txt")).Contains("OldKind")&&m.Store.Mods.Single().Scripts.Count==0&&m.Game().HasUE4SS,"整体替换未清理旧脚本或误删加载器");
+        });
+        Test("运行文件识别只作用于脚本日志及DragRevive按键临时记录",()=>
+        {
+            foreach(var name in new[]{"DragRevive/dr_log.txt","DragRevive/input_removed_chem.txt","DragRevive/input_removed_pistol.txt","Other/Logs/session.log","Other/log.txt"})Assert(RuntimeFiles.IsVolatile(Catalog.ModsRoot+name),"未识别运行文件："+name);
+            foreach(var name in new[]{"DragRevive/config.ini","DragRevive/settings.json","DragRevive/Scripts/main.lua","DragRevive/Scripts/dr_log.txt","DragRevive/README.txt","Other/input_removed_chem.txt","DragRevive/dlls/main.dll"})Assert(!RuntimeFiles.IsVolatile(Catalog.ModsRoot+name),"误忽略代码或配置："+name);
+            Assert(!RuntimeFiles.IsVolatile(Catalog.WinRoot+"ue4ss/UE4SS.log")&&!RuntimeFiles.IsVolatile(Catalog.PakRoot+"something_log.txt"),"运行文件范围越出独立模组");
+        });
+        Test("旧版日志变化及临时记录消失不再显示损坏且扫描不写数据库",()=>
+        {
+            var m=LegacyRuntimeGame("runtime-scan");var before=File.ReadAllText(m.DbFile);File.AppendAllText(m.GamePath(Catalog.ModsRoot+"DragRevive/dr_log.txt"),"fresh");File.Delete(m.GamePath(Catalog.ModsRoot+"DragRevive/input_removed_chem.txt"));var scan=m.Scan();Assert(scan.Mods.Single().Status=="已管理"&&!scan.Mods.Single().Warnings.Any(x=>x.Contains("缺失")||x.Contains("外部修改")),"运行变化误报损坏");Assert(File.ReadAllText(m.DbFile)==before,"扫描修改了用户数据库");
+        });
+        Test("日志变化后批量实测可完成且继续写日志不使实测失效",()=>
+        {
+            var m=LegacyRuntimeGame("runtime-tested");m.Install(m.Preview(samplePak));var views=m.Scan().Mods;File.AppendAllText(m.GamePath(Catalog.ModsRoot+"DragRevive/dr_log.txt"),"fresh");File.Delete(m.GamePath(Catalog.ModsRoot+"DragRevive/input_removed_chem.txt"));m.MarkTestedBatch(views,"100");File.AppendAllText(m.GamePath(Catalog.ModsRoot+"DragRevive/dr_log.txt"),"another session");Assert(m.Scan().Mods.All(v=>v.Compatibility=="当前 Build 已实测"),"日志变化阻止批量实测或导致已实测失效");
+        });
+        Test("批量卸载备份最新日志而不恢复已消失的临时输入记录",()=>
+        {
+            var m=LegacyRuntimeGame("runtime-uninstall");m.Install(m.Preview(samplePak));var logPath=m.GamePath(Catalog.ModsRoot+"DragRevive/dr_log.txt");File.WriteAllText(logPath,"latest session log");var journal=m.GamePath(Catalog.ModsRoot+"DragRevive/input_removed_chem.txt");File.Delete(journal);var result=m.UninstallBatch(m.Scan().Mods,"100");Assert(result.Kept.Count==2&&!File.Exists(logPath),"批量卸载被日志阻止");var saved=m.Store.Mods.Single(x=>x.Scripts.Contains("DragRevive"));Assert(!saved.Files.Any(f=>f.Path.EndsWith("input_removed_chem.txt")),"保存了不存在的临时输入记录");m.Restore(saved);Assert(File.ReadAllText(logPath)=="latest session log"&&!File.Exists(journal),"没有恢复最新日志或恢复了过期输入记录");
+        });
+        Test("永久删除允许运行文件变化而核心文件改动仍整批阻止",()=>
+        {
+            var m=LegacyRuntimeGame("runtime-delete");File.WriteAllText(m.GamePath(Catalog.ModsRoot+"DragRevive/dr_log.txt"),"fresh");File.Delete(m.GamePath(Catalog.ModsRoot+"DragRevive/input_removed_chem.txt"));m.DeletePermanentlyBatch(m.Scan().Mods,"100");Assert(m.Store.Mods.Count==0&&!Data.Files(m.GamePath(Catalog.ModsRoot+"DragRevive")).Any(),"运行变化阻止永久删除");
+            foreach(var name in new[]{"Scripts/main.lua","Scripts/helper.lua","config.ini"})
+            {
+                var n=LegacyRuntimeGame("runtime-core-"+Data.Id(name));n.Install(n.Preview(samplePak));var before=File.ReadAllText(n.DbFile);File.AppendAllText(n.GamePath(Catalog.ModsRoot+"DragRevive/"+name),"user modified");var views=n.Scan().Mods;Reject(()=>n.MarkTestedBatch(views,"100"),"核心改动批量实测");Reject(()=>n.UninstallBatch(views,"100"),"核心改动批量卸载");Reject(()=>n.DeletePermanentlyBatch(views,"100"),"核心改动永久删除");Assert(File.ReadAllText(n.DbFile)==before&&File.ReadAllText(n.GamePath(Catalog.ModsRoot+"DragRevive/"+name)).EndsWith("user modified"),"核心文件保护或批量原子性失效");
+            }
+        });
+        Test("卸载中断回滚恢复最新日志及原有数据库",()=>
+        {
+            var m=LegacyRuntimeGame("runtime-rollback");var path=m.GamePath(Catalog.ModsRoot+"DragRevive/dr_log.txt");File.WriteAllText(path,"latest for rollback");File.Delete(m.GamePath(Catalog.ModsRoot+"DragRevive/input_removed_chem.txt"));var before=File.ReadAllText(m.DbFile);m.FailAfterChangesForTest=2;Reject(()=>m.UninstallBatch(m.Scan().Mods,"100"),"运行数据卸载中断");Assert(File.ReadAllText(path)=="latest for rollback"&&File.ReadAllText(m.DbFile)==before&&!File.Exists(m.JournalFile),"回滚未恢复最新运行数据和原数据库");
+        });
+        Test("更新保留同名脚本最新日志且不重新部署包内旧日志和输入记录",()=>
+        {
+            var m=LegacyRuntimeGame("runtime-update");var archive=Zip("DragRevive-new.zip",new(){["DragRevive/Scripts/main.lua"]=Bytes("print('new')"),["DragRevive/config.ini"]=Bytes("[Config]\nHealth=200"),["DragRevive/dr_log.txt"]=Bytes("stale packaged log"),["DragRevive/input_removed_chem.txt"]=Bytes("stale input journal")});var p=m.Preview(archive);Assert(!p.Payload.Keys.Any(RuntimeFiles.IsVolatile),"包内运行数据被部署");var logPath=m.GamePath(Catalog.ModsRoot+"DragRevive/dr_log.txt");File.WriteAllText(logPath,"keep latest log");File.Delete(m.GamePath(Catalog.ModsRoot+"DragRevive/input_removed_chem.txt"));m.Install(p);Assert(File.ReadAllText(logPath)=="keep latest log"&&!File.Exists(m.GamePath(Catalog.ModsRoot+"DragRevive/input_removed_chem.txt"))&&File.ReadAllText(m.GamePath(Catalog.ModsRoot+"DragRevive/Scripts/main.lua")).Contains("new"),"更新丢失日志或重建过期输入记录");
+        });
+        Test("更名更新运行文件与同步操作不被已消失临时文件阻止",()=>
+        {
+            var m=LegacyRuntimeGame("runtime-sync");File.Delete(m.GamePath(Catalog.ModsRoot+"DragRevive/input_removed_chem.txt"));File.WriteAllText(m.GamePath(Catalog.ModsRoot+"DragRevive/dr_log.txt"),"fresh");m.SyncCurrent(m.Scan().Mods.Single());Assert(!m.Store.Mods.Single().Files.Any(f=>f.Path.EndsWith("input_removed_chem.txt")),"同步仍保留缺失临时记录");var old=m.Scan().Mods.Single();var p=m.Preview(Zip("renamed.zip",new(){["NewDrag/Scripts/main.lua"]=Bytes("print('new')")}),old.Record.Id);m.Install(p);Assert(!Data.Files(m.GamePath(Catalog.ModsRoot+"DragRevive")).Any()&&File.Exists(m.GamePath(Catalog.ModsRoot+"NewDrag/Scripts/main.lua")),"更名更新未处理旧运行数据");
         });
         File.WriteAllText(Path.Combine(root,"test-report.txt"),string.Join("\r\n",log)+"\r\n\r\n"+(allPassed?"ALL PASSED":"FAILURES FOUND"));return allPassed;
     }

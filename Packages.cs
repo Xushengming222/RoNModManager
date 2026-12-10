@@ -143,6 +143,7 @@ public partial class Manager
             }
             if(dest==null) continue;
             Data.SafePath(Root,dest);
+            if(RuntimeFiles.IsVolatile(dest)){plan.Warnings.Add("包内运行日志及临时按键记录不随模组部署，由模组运行时自行生成；现有运行数据在卸载时仍按备份规则处理。");continue;}
             if(Official(dest)) { plan.Errors.Add("拒绝覆盖官方 PAK："+dest); continue; }
             if(dest.StartsWith(Catalog.ModsRoot,StringComparison.OrdinalIgnoreCase))
             {

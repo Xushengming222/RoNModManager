@@ -17,7 +17,7 @@ public partial class Manager
     static string UpdateStamp(ModRecord mod)=>Data.HashBytes(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
     {
         mod.Id,mod.Active,mod.InstalledAt,
-        Files=mod.Files.OrderBy(f=>f.Path,StringComparer.OrdinalIgnoreCase).Select(f=>new{f.Path,f.Before,f.After}),
+        Files=mod.Files.Where(f=>!RuntimeFiles.IsVolatile(f.Path)).OrderBy(f=>f.Path,StringComparer.OrdinalIgnoreCase).Select(f=>new{f.Path,f.Before,f.After}),
         Scripts=mod.Scripts.OrderBy(x=>x,StringComparer.OrdinalIgnoreCase)
     })));
     static string Key(ModRecord mod)=>string.IsNullOrEmpty(mod.UpdateKey)?SourceUpdateKey(mod.Source):mod.UpdateKey;
@@ -42,7 +42,7 @@ public partial class Manager
         plan.UpdateTargetId=old.Id;plan.UpdateSnapshot=UpdateStamp(old);plan.ReplaceAllComponents=explicitTarget!=null;
         plan.Mod.Id=old.Id;
         if(string.IsNullOrEmpty(plan.Mod.UpdateKey))plan.Mod.UpdateKey=key.Length>0?key:old.UpdateKey;
-        var removed=old.Active?old.Files.Where(f=>ReplacesComponent(plan,f.Path)&&!plan.Payload.Keys.Any(k=>Same(k,f.Path))&&!f.Path.EndsWith("/enabled.txt",StringComparison.OrdinalIgnoreCase)).Select(f=>f.Path).ToList():[];
+        var removed=old.Active?old.Files.Where(f=>ReplacesComponent(plan,f.Path)&&!plan.Payload.Keys.Any(k=>Same(k,f.Path))&&!f.Path.EndsWith("/enabled.txt",StringComparison.OrdinalIgnoreCase)&&!(RuntimeFiles.IsVolatile(f.Path)&&plan.Mod.Scripts.Any(s=>f.Path.StartsWith(Catalog.ModsRoot+s+"/",StringComparison.OrdinalIgnoreCase)))).Select(f=>f.Path).ToList():[];
         plan.UpdateSummary=(explicitTarget!=null?"手动指定更新目标：":"已识别同一模组：")+old.Name+"\r\n版本："+old.Version+" → "+plan.Mod.Version+
             "\r\n"+(old.Active?"将替换本次更新包含的组件，并清理这些组件的旧版文件。":"将替换旧恢复记录并安装本次导入版本。")+
             (explicitTarget==null?"未随包提供的另一类组件（PAK / UE4SS 脚本）保留。":"本次替换整个所选模组，请提供完整更新包。")+

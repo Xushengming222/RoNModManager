@@ -71,7 +71,7 @@ public partial class Manager
             var view=new ModView {Record=m,Managed=true,Status=m.Active?"已管理":"已卸载 · 可恢复"};
             if(m.Active)
             {
-                foreach(var f in m.Files) { claimed.Add(f.Path.Replace('\\','/')); if(!File.Exists(GamePath(f.Path))) view.Warnings.Add("文件缺失："+f.Path);else if(Data.Hash(GamePath(f.Path))!=f.After) view.Warnings.Add("文件已被外部修改："+f.Path); }
+                foreach(var f in m.Files) { claimed.Add(f.Path.Replace('\\','/')); if(RuntimeFiles.IsVolatile(f.Path))continue;if(!File.Exists(GamePath(f.Path))) view.Warnings.Add("文件缺失："+f.Path);else if(Data.Hash(GamePath(f.Path))!=f.After) view.Warnings.Add("文件已被外部修改："+f.Path); }
                 if(view.Warnings.Count>0) view.Status="文件已变动";
             }
             result.Mods.Add(view);
@@ -95,7 +95,7 @@ public partial class Manager
             var managedOwner=result.Mods.FirstOrDefault(x=>x.Record.Active && x.Record.Scripts.Contains(scriptName,StringComparer.OrdinalIgnoreCase));
             if(managedOwner!=null)
             {
-                var extra=all.Count(f=>!claimed.Contains(Path.GetRelativePath(Root,f).Replace('\\','/')));
+                var extra=all.Count(f=>!claimed.Contains(Path.GetRelativePath(Root,f).Replace('\\','/'))&&!RuntimeFiles.IsVolatile(Path.GetRelativePath(Root,f)));
                 if(extra>0)managedOwner.Warnings.Add("模组生成了 "+extra+" 个额外文件；卸载时一并按备份规则处理。");
                 continue;
             }
@@ -173,7 +173,7 @@ public partial class Manager
     }
     public string Fingerprint(ModRecord m)
     {
-        var paths=m.Files.Select(f=>f.Path).Concat(m.Dependencies.Keys);
+        var paths=m.Files.Where(f=>!RuntimeFiles.IsVolatile(f.Path)).Select(f=>f.Path).Concat(m.Dependencies.Keys);
         if(m.Scripts.Count>0)paths=paths.Concat(new[]{Catalog.WinRoot+"ue4ss/UE4SS.dll",Catalog.WinRoot+"dwmapi.dll"});
         return Data.Id(string.Join("|",paths.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x=>x).Select(x=>x+":"+(File.Exists(GamePath(x))?Data.Hash(GamePath(x)):"missing"))));
     }

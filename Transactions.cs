@@ -125,6 +125,7 @@ public partial class Manager
             previous??=JsonSerializer.Deserialize<ModRecord>(JsonSerializer.Serialize(live,Data.Json),Data.Json)!;
         }
         else if(previous!=null&&plan.Archive!="本地兼容补丁")throw new IOException("预览后出现了同一模组，请重新预览更新。");
+        if(previous?.Active==true)SnapshotRuntimeFiles(previous);
         var input=new Dictionary<string,string>(plan.Payload,StringComparer.OrdinalIgnoreCase);
         foreach(var name in record.Scripts)
         {
@@ -162,6 +163,7 @@ public partial class Manager
         }
         if(previous?.Active==true)foreach(var f in previous.Files.Where(f=>touched.Contains(Component(f.Path))&&!input.Keys.Any(k=>Same(k,f.Path))))
         {
+            if(RuntimeFiles.IsVolatile(f.Path)&&record.Scripts.Any(s=>f.Path.StartsWith(Catalog.ModsRoot+s+"/",StringComparison.OrdinalIgnoreCase))){record.Files.Add(f);continue;}
             if(Current(f.Path)!=f.After)throw new IOException("旧版文件被修改："+f.Path);AddChange(changes,f.Path,f.Before);
         }
         if(previous?.Active==true)foreach(var script in previous.Scripts.Where(s=>!record.Scripts.Contains(s,StringComparer.OrdinalIgnoreCase)))
@@ -215,6 +217,7 @@ public partial class Manager
             if(record.Runtime&&live.Mods.Any(m=>m.Record.Active&&!ids.Contains(m.Record.Id)&&m.Record.Scripts.Count>0))throw new IOException("还有未选中的脚本依赖 UE4SS，不能卸载共享加载器。");
             record.DeclaredBuilds=view.Record.DeclaredBuilds;record.MetadataNote=view.Record.MetadataNote;
             var discard=permanent||ShouldDiscard(record);
+            SnapshotRuntimeFiles(record);
             foreach(var script in record.Scripts)
             {
                 scripts.Add(script);
@@ -271,11 +274,11 @@ public partial class Manager
             if(record==null)
             {
                 record=JsonSerializer.Deserialize<ModRecord>(JsonSerializer.Serialize(view.Record,Data.Json),Data.Json)!;
-                foreach(var f in record.Files){if(Current(f.Path)!=f.After)throw new IOException("文件发生变化，请重新扫描。");Put(GamePath(f.Path));}
+                foreach(var f in record.Files.Where(f=>!RuntimeFiles.IsVolatile(f.Path))){if(Current(f.Path)!=f.After)throw new IOException("文件发生变化，请重新扫描。");Put(GamePath(f.Path));}
                 next.Mods.Add(record);
             }
             if(!record.Active)throw new IOException("所选模组已卸载："+record.Name);
-            foreach(var f in record.Files)if(Current(f.Path)!=f.After)throw new IOException("文件发生变化，整批标记已停止。请先同步改动："+f.Path);
+            foreach(var f in record.Files.Where(f=>!RuntimeFiles.IsVolatile(f.Path)))if(Current(f.Path)!=f.After)throw new IOException("文件发生变化，整批标记已停止。请先同步改动："+f.Path);
             record.TestedBuild=build;record.TestedFingerprint=Fingerprint(record);
         }
         Commit(before,next,[],"批量记录实测适配 "+chosen.Count+" 项");
@@ -286,7 +289,8 @@ public partial class Manager
         var mod=next.Mods.FirstOrDefault(m=>m.Id==view.Record.Id);
         if(mod==null)throw new IOException("此项还未由本工具管理，无需同步。");
         if(!mod.Active)throw new IOException("已卸载模组不能同步。");
-        foreach(var f in mod.Files)
+        SnapshotRuntimeFiles(mod);
+        foreach(var f in mod.Files.Where(f=>!RuntimeFiles.IsVolatile(f.Path)))
         {
             if(!File.Exists(GamePath(f.Path)))throw new IOException("文件缺失，无法同步："+f.Path);
             f.After=Put(GamePath(f.Path));

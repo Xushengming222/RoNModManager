@@ -29,7 +29,7 @@ public class MainForm : Form
     public MainForm(string? root)
     {
         AutoScaleDimensions=new SizeF(96F,96F);AutoScaleMode=AutoScaleMode.Dpi;
-        Text="严阵以待 · 模组管家 v1.4.0";Font=new Font("Microsoft YaHei UI",10);ForeColor=Ink;BackColor=Paper;
+        Text="严阵以待 · 模组管家 v1.4.1";Font=new Font("Microsoft YaHei UI",10);ForeColor=Ink;BackColor=Paper;
         MinimumSize=new Size(1150,720);Size=new Size(1390,850);StartPosition=FormStartPosition.CenterScreen;
         initialPath=root??Manager.DiscoverGames().FirstOrDefault()??"";
         var shell=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,BackColor=Paper,Margin=Padding.Empty};
@@ -41,7 +41,7 @@ public class MainForm : Form
         foreach(var pair in new[]{("模组库","mods"),("冲突与适配","conflicts"),("操作记录","logs"),("使用说明","help")})
         {var mode=pair.Item2;var btn=new Button{Text=pair.Item1,Width=168,Height=45,FlatStyle=FlatStyle.Flat,ForeColor=Color.White,BackColor=Navy,TextAlign=ContentAlignment.MiddleLeft,Margin=new Padding(0,8,0,0)};btn.FlatAppearance.BorderSize=0;btn.Click+=(_,_)=>SetView(mode);nav.Controls.Add(btn);}
         var dropHint=new Label{Text="拖入模组文件或文件夹\n压缩包 / PAK / UE4SS",ForeColor=Color.White,BackColor=Teal,Width=168,Height=76,Padding=new Padding(8),Margin=new Padding(0,24,0,0)};nav.Controls.Add(dropHint);
-        var local=new Label{Text="本地文件管理\n不上传模组或个人文件\n\nv1.4.0 · 普通权限",ForeColor=Color.FromArgb(163,184,194),Dock=DockStyle.Bottom,Height=105,Font=new Font(Font.FontFamily,9)};sidebar.Controls.Add(local);local.BringToFront();
+        var local=new Label{Text="本地文件管理\n不上传模组或个人文件\n\nv1.4.1 · 普通权限",ForeColor=Color.FromArgb(163,184,194),Dock=DockStyle.Bottom,Height=105,Font=new Font(Font.FontFamily,9)};sidebar.Controls.Add(local);local.BringToFront();
         var main=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=8,Padding=new Padding(26,20,26,12)};shell.Controls.Add(main,1,0);
         foreach(var h in new[]{76f,44f,96f,52f,42f,42f})main.RowStyles.Add(new RowStyle(SizeType.Absolute,h));main.RowStyles.Add(new RowStyle(SizeType.Percent,100));main.RowStyles.Add(new RowStyle(SizeType.Absolute,30));
         var heading=new Panel{Dock=DockStyle.Fill};heading.Controls.Add(new Label{Text="你的模组，一处管理。",Font=new Font(Font.FontFamily,20,FontStyle.Bold),AutoSize=true,Location=new Point(0,0)});heading.Controls.Add(new Label{Text="拖入压缩包、文件夹或文件 · 自动分配 Paks 与 UE4SS · 安装前核对",AutoSize=true,ForeColor=Muted,Location=new Point(2,45)});main.Controls.Add(heading,0,0);
